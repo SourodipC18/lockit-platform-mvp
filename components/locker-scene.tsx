@@ -7,7 +7,7 @@ import { Component, Suspense, useMemo, useRef, useState, type ReactNode } from '
 import type { MotionValue } from 'framer-motion'
 import { Group, MathUtils, MeshStandardMaterial } from 'three'
 
-type CabinetProps = { progress: MotionValue<number>; compact: boolean; ready: () => void; active: boolean; confirmed: boolean; onSelect: () => void }
+type CabinetProps = { progress: MotionValue<number>; compact: boolean; ready: () => void; active: boolean; confirmed: boolean; onSelect?: () => void }
 
 class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false }
@@ -31,17 +31,17 @@ function Cabinet({ progress, compact, ready, active, confirmed, onSelect }: Cabi
     const approach = MathUtils.smoothstep(p, .33, .94)
     const open = active ? 1 : MathUtils.smoothstep(p, .52, .88)
     const damping = 1 - Math.exp(-dt * 5)
-    const bookingDistance = 10.4 * Math.max(1, size.height / Math.max(1, size.width))
-    camera.position.lerp(active ? { x: 2.1, y: 3.3, z: bookingDistance } : { x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: (compact ? 9.1 : 8.3) - approach * 3.85 }, damping)
-    if (active) camera.lookAt(-.35, 2.28, .2)
+    const bookingDistance = Math.max(7.7, 8.35 * size.height / Math.max(1, size.width))
+    camera.position.lerp(active ? { x: 1.7, y: 3.2, z: bookingDistance } : { x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: (compact ? 9.1 : 8.3) - approach * 3.85 }, damping)
+    if (active) camera.lookAt(-.38, 2.31, .15)
     else camera.lookAt(-.16 - approach * 1.3, 2.15 + approach * .64, 0)
     if (door.current) door.current.rotation.y = MathUtils.damp(door.current.rotation.y, -open * 1.87, 7, dt)
     if (led.current) led.current.emissiveIntensity = confirmed ? 5 : 2 + (hovered ? 2 : 0) + open * (2 + Math.sin(clock.elapsedTime * 6) * .8)
     if (dust.current) dust.current.rotation.y = clock.elapsedTime * .032
   })
   return <>
-    <ambientLight intensity={2.1} />
-    <directionalLight position={[3, 7, 6]} intensity={3.3} color="#e2f1ff" />
+    <ambientLight intensity={active ? 2.55 : 2.1} />
+    <directionalLight position={[3, 7, 6]} intensity={active ? 4.3 : 3.3} color="#e2f1ff" />
     <directionalLight position={[-6, 4, -2]} intensity={3.2} color="#00f0ff" />
     <pointLight position={[-3, 1, 5]} intensity={12} color="#00f0ff" />
     <RoundedBox args={[4.45, .17, 1.77]} radius={.055} smoothness={2} position={[0, .06, -.64]}><meshStandardMaterial color="#273644" metalness={.7} roughness={.39} /></RoundedBox>
@@ -51,7 +51,7 @@ function Cabinet({ progress, compact, ready, active, confirmed, onSelect }: Cabi
       const y = 4.01 - Math.floor(index / 3) * 1.1
       const target = index === 3
       return <group key={index} position={[x, y, 0]}
-        onClick={target && !active ? (event) => { event.stopPropagation(); setHovered(false); onSelect() } : undefined}
+        onClick={target && !active ? (event) => { event.stopPropagation(); setHovered(false); onSelect?.() } : undefined}
         onPointerOver={target && !active ? () => setHovered(true) : undefined}
         onPointerOut={target && !active ? () => setHovered(false) : undefined}>
         <mesh position={[0, 0, .032]}><boxGeometry args={[1.29, 1.04, .082]} /><meshStandardMaterial color={target ? '#152d33' : '#090e17'} /></mesh>
@@ -70,5 +70,5 @@ function Cabinet({ progress, compact, ready, active, confirmed, onSelect }: Cabi
 }
 
 export default function LockerScene({ onError, ...cabinet }: CabinetProps & { onError: () => void }) {
-  return <SceneBoundary onError={onError}><Suspense fallback={null}><Canvas dpr={[1, cabinet.compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet {...cabinet} /></Canvas></Suspense></SceneBoundary>
+  return <SceneBoundary onError={onError}><Suspense fallback={null}><Canvas dpr={[1, cabinet.compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: cabinet.active ? [4, 3.8, 14] : [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet {...cabinet} /></Canvas></Suspense></SceneBoundary>
 }

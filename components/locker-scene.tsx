@@ -7,13 +7,16 @@ import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react'
 import type { MotionValue } from 'framer-motion'
 import { Group, MathUtils, MeshStandardMaterial } from 'three'
 
-class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+type CabinetProps = { progress: MotionValue<number>; compact: boolean; ready: () => void }
+
+class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { this.props.onError() }
   render() { return this.state.failed ? null : this.props.children }
 }
 
-function Cabinet({ progress, compact, ready }: { progress: MotionValue<number>; compact: boolean; ready: () => void }) {
+function Cabinet({ progress, compact, ready }: CabinetProps) {
   const door = useRef<Group>(null)
   const led = useRef<MeshStandardMaterial>(null)
   const dust = useRef<Group>(null)
@@ -58,6 +61,6 @@ function Cabinet({ progress, compact, ready }: { progress: MotionValue<number>; 
   </>
 }
 
-export default function LockerScene({ progress, compact, ready }: { progress: MotionValue<number>; compact: boolean; ready: () => void }) {
-  return <SceneBoundary><Suspense fallback={null}><Canvas dpr={[1, compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet progress={progress} compact={compact} ready={ready} /></Canvas></Suspense></SceneBoundary>
+export default function LockerScene({ progress, compact, ready, onError }: CabinetProps & { onError: () => void }) {
+  return <SceneBoundary onError={onError}><Suspense fallback={null}><Canvas dpr={[1, compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet progress={progress} compact={compact} ready={ready} /></Canvas></Suspense></SceneBoundary>
 }

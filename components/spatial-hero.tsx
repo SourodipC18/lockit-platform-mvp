@@ -3,24 +3,42 @@
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import { ArrowDown, ArrowRight, MapPin, ScanLine, ShieldCheck } from 'lucide-react'
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion, useScroll, useTransform } from 'framer-motion'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AudioToggle, Brand, Decode } from './spatial-ui'
 
 const LockerScene = dynamic(() => import('./locker-scene'), { ssr: false })
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
+
+function subscribeToReducedMotion(onChange: () => void) {
+  const preference = window.matchMedia(reducedMotionQuery)
+  preference.addEventListener('change', onChange)
+  return () => preference.removeEventListener('change', onChange)
+}
+
+const getReducedMotion = () => window.matchMedia(reducedMotionQuery).matches
+const getServerReducedMotion = () => true
 
 export function SpatialHero() {
   const stage = useRef<HTMLElement>(null)
-  const reduced = useReducedMotion()
+  const reduced = useSyncExternalStore(subscribeToReducedMotion, getReducedMotion, getServerReducedMotion)
   const [mode, setMode] = useState<'static' | 'compact' | 'full'>('static')
   const [inView, setInView] = useState(false)
   const [ready, setReady] = useState(false)
+  const [sceneFailed, setSceneFailed] = useState(false)
   const onReady = useCallback(() => setReady(true), [])
+  const onSceneError = useCallback(() => setSceneFailed(true), [])
   const { scrollYProgress } = useScroll({ target: stage, offset: ['start 80px', 'end end'] })
   const y = useTransform(scrollYProgress, [0, .85], [0, -42])
   const scale = useTransform(scrollYProgress, [0, .8], [1, .94])
   useEffect(() => {
-    if (reduced || !stage.current) return
+    if (reduced || sceneFailed) {
+      setReady(false)
+      setInView(false)
+      setMode('static')
+      return
+    }
+    if (!stage.current) return
     const canvas = document.createElement('canvas')
     const gl = canvas.getContext('webgl2')
     if (!gl) return
@@ -35,15 +53,16 @@ export function SpatialHero() {
     }, { rootMargin: '160px' })
     observer.observe(stage.current)
     return () => { observer.disconnect(); mq.removeEventListener('change', sync) }
-  }, [reduced])
-  const showScene = !reduced && inView && mode !== 'static'
+  }, [reduced, sceneFailed])
+  const canShowScene = !reduced && !sceneFailed
+  const showScene = canShowScene && inView && mode !== 'static'
   return <>
     <header className="site-header"><div className="site-header-inner wrap">
       <Brand />
       <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#locations">Locations</a><a href="#manage-bookings">My bookings</a></nav>
       <div className="header-actions"><AudioToggle /><a href="#locations" className="action action-small header-cta">Find a locker <ArrowRight size={15} /></a></div>
     </div></header>
-    <section ref={stage} id="top" tabIndex={-1} className="hero-stage" data-spatial={!reduced && mode === 'full'}>
+    <section ref={stage} id="top" tabIndex={-1} className="hero-stage" data-spatial={canShowScene && mode === 'full'}>
       <div className="hero-sticky">
         <div className="hero-content wrap">
           <motion.div className="hero-copy" style={reduced ? undefined : { y, scale }}>
@@ -56,7 +75,7 @@ export function SpatialHero() {
             <div className="hero-visual-top telemetry"><span><i /> FIELD UNIT / 01</span><span>MI–04</span></div>
             <div className="locker-gridlines" aria-hidden="true" />
             <div className="scene-poster"><Image src="/moveit-locker-bank.png" alt="Graphite smart lockers with cyan status lights" fill sizes="(min-width: 900px) 48vw, (min-width: 700px) 45vw, 95vw" priority /></div>
-            {showScene && <div className="scene-canvas" data-ready={ready} aria-hidden="true"><LockerScene progress={scrollYProgress} compact={mode !== 'full'} ready={onReady} /></div>}
+            {showScene && <div className="scene-canvas" data-ready={ready} aria-hidden="true"><LockerScene progress={scrollYProgress} compact={mode !== 'full'} ready={onReady} onError={onSceneError} /></div>}
             {showScene && !ready && <div className="scene-loading telemetry" aria-hidden="true">Calibrating display<span /></div>}
             <span className="visual-cross cross-left" aria-hidden="true">+</span><span className="visual-cross cross-right" aria-hidden="true">+</span>
             <div className="hero-visual-bottom telemetry"><span><span className="status-dot" /> SYSTEM ONLINE</span><span>SMART LOCKER NETWORK</span></div>

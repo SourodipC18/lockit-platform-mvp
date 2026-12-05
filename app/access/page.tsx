@@ -1,94 +1,63 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Check, Clock3, LockKeyhole, ShieldCheck, TimerReset } from 'lucide-react'
-
-type Booking = { id: string; location: string; lockerSize: string; hours: number; name: string; status: string; accessCode: string; confirmedAt?: string; overtimeFeeCents?: number; pricePerHour?: number }
+import { ArrowLeft, ArrowRight, Clock3, Fingerprint, LockKeyholeOpen, ShieldCheck } from 'lucide-react'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import useSWR from 'swr'
+import { AudioToggle, Brand, useSoundFX } from '@/components/spatial-ui'
+import { Countdown, ScanPulse, SuccessPass, useClock } from '@/components/booking-pass'
+import { asEuro, bookedTotal, bookingKey, bookingTiming, finalTotal, readBooking, updateBooking, type Booking } from '@/lib/booking-display'
 
 export default function AccessPage() {
-  const [booking, setBooking] = useState<Booking | null>(null)
-  const [error, setError] = useState('')
-  const [now, setNow] = useState(Date.now())
-  const [id, setId] = useState<string | null>(null)
-  const [isConfirming, setIsConfirming] = useState(false)
-  const [accessAction, setAccessAction] = useState<string | null>(null)
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    setId(params.get('id'))
-    setAccessAction(params.get('action'))
-  }, [])
-
-  useEffect(() => {
-    if (!id) return
-    let active = true
-    const load = async () => {
-      try {
-        const response = await fetch(`/api/bookings?id=${encodeURIComponent(id)}`, { cache: 'no-store' })
-        if (!response.ok) throw new Error('not-found')
-        const nextBooking = await response.json()
-        if (active) setBooking(nextBooking)
-        return nextBooking
-      } catch {
-        if (active) setError('This access link is not valid.')
-        return null
-      }
-    }
-    const startFromScan = async () => {
-      const current = await load()
-      const action = new URLSearchParams(window.location.search).get('action')
-      // The unlock QR opens this page; the customer must explicitly press Unlock locker.
-      void action
-      
-    }
-    void startFromScan()
-    const poll = window.setInterval(load, 5000)
-    const tick = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { active = false; window.clearInterval(poll); window.clearInterval(tick) }
-  }, [id])
-
-  const timing = useMemo(() => {
-    if (!booking?.confirmedAt) return { elapsed: 0, remaining: booking?.hours ? booking.hours * 3600 : 0, overtime: 0 }
-    const elapsed = Math.max(0, Math.floor((now - new Date(booking.confirmedAt).getTime()) / 1000))
-    const duration = booking.hours * 3600
-    return { elapsed, remaining: Math.max(0, duration - elapsed), overtime: Math.max(0, elapsed - duration) }
-  }, [booking, now])
-  const format = (seconds: number) => `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-  const overtimeCents = Math.ceil(timing.overtime / 3600) * 200
-  const bookedAmount = (booking?.pricePerHour ?? 2) * (booking?.hours ?? 0)
-  useEffect(() => {
-    if (!booking || (booking.status !== 'confirmed' && booking.status !== 'closed')) return
-    if (accessAction === 'unlock') return
-    const timer = window.setTimeout(() => { window.location.href = '/' }, 2600)
-    return () => window.clearTimeout(timer)
-  }, [booking, accessAction])
-
-  const unlockLocker = async () => {
-    if (!id || isConfirming || booking?.status !== 'confirmed') return
-    setIsConfirming(true)
-    const response = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'unlock', id }) })
-    if (response.ok) setBooking(await response.json())
-    setIsConfirming(false)
+  const [request, setRequest] = useState<{ id: string | null; unlock: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [entry, setEntry] = useState('')
+  const [actionError, setActionError] = useState('')
+  const { play } = useSoundFX()
+  const { data: booking, error, mutate } = useSWR(request?.id ? bookingKey(request.id) : null, readBooking<Booking>, { refreshInterval: 1200, dedupingInterval: 850 })
+  const now = useClock(booking?.status === 'confirmed')
+  useEffect(() => { const params = new URLSearchParams(window.location.search); setRequest({ id: params.get('id'), unlock: ['unlock', 'close'].includes(params.get('action') ?? '') }) }, [])
+  const act = async (action: 'approve' | 'unlock' | 'close') => {
+    if (!request?.id || busy) return
+    setBusy(true); setActionError(''); play('scan')
+    try {
+      const next = await updateBooking({ action, id: request.id })
+      if (booking) await mutate({ ...booking, ...next }, { revalidate: false })
+      void mutate()
+      setConfirmCancel(false)
+      play(action === 'unlock' ? 'complete' : action === 'approve' ? 'unlock' : 'select')
+    } catch (failure) { setActionError(failure instanceof Error ? failure.message : 'Try again.') }
+    finally { setBusy(false) }
   }
-
-  const cancelBooking = async () => {
-    if (!id || isConfirming) return
-    setIsConfirming(true)
-    const response = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', id }) })
-    if (response.ok) setBooking(await response.json())
-    setIsConfirming(false)
-  }
-
-  const confirmBooking = async () => {
-    if (!id || isConfirming || booking?.status === 'confirmed') return
-    setIsConfirming(true)
-    const response = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve', id }) })
-    if (response.ok) {
-      const refreshed = await fetch(`/api/bookings?id=${encodeURIComponent(id)}`, { cache: 'no-store' })
-      if (refreshed.ok) setBooking(await refreshed.json())
-    }
-    setIsConfirming(false)
-  }
-
-  return <main className={`flex min-h-screen items-center justify-center bg-[#f4f4ed] p-6 text-[#181818] ${booking?.status === 'confirmed' ? 'lockit-status-confirmed' : booking?.status === 'closed' ? 'lockit-status-cancelled' : ''}`}><div className="w-full max-w-lg rounded-[2rem] bg-white p-7 shadow-2xl md:p-10"><div className="flex items-center justify-between gap-4"><a href="/" className="flex items-center gap-2 text-lg font-black tracking-[-0.08em]"><span className="flex size-7 items-center justify-center rounded-full bg-[#dfff00]"><LockKeyhole className="size-4" /></span>LOCKIT</a><a href="/#manage-bookings" className="rounded-full border border-black/10 px-4 py-2 text-xs font-bold transition-colors hover:bg-[#dfff00]">Manage bookings</a></div>{error ? <p className="mt-16 text-center text-[#73736a]">{error}</p> : !booking ? <p className="mt-16 text-center text-[#73736a]">Loading your locker access...</p> : <><div className="mt-12 flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#77776d]">Live locker access</p><h1 className="mt-2 text-4xl font-black tracking-[-0.06em]">{booking.location}</h1></div><div className="flex size-14 items-center justify-center rounded-full bg-[#dfff00]"><ShieldCheck className="size-7" /></div></div><div className="mt-7 rounded-3xl bg-[#181818] p-6 text-white"><div className="grid gap-3 border-b border-white/10 pb-5 text-sm"><div className="flex justify-between gap-4"><span className="text-white/50">Customer</span><strong>{booking.name}</strong></div><div className="flex justify-between gap-4"><span className="text-white/50">Reserved</span><strong>{booking.hours} hours</strong></div><div className="flex justify-between gap-4"><span className="text-white/50">Booked amount</span><strong>€{bookedAmount.toFixed(2)}</strong></div><div className="flex justify-between gap-4"><span className="text-white/50">Access code</span><strong>{booking.accessCode}</strong></div></div>{booking.status === 'confirmed' && <div className="lockit-access-status lockit-confirmed-banner mb-6 rounded-2xl p-4 text-center text-sm font-black" role="status">✓ Booking confirmed</div>}{booking.status === 'closed' && <div className="lockit-access-status lockit-cancelled-banner mb-6 rounded-2xl p-4 text-center text-sm font-black" role="status">{accessAction === 'unlock' ? `✓ Locker unlocked · bill finalized · €${(((booking.pricePerHour ?? 2) * (booking.hours ?? 0)) + (booking.overtimeFeeCents ?? 0) / 100).toFixed(2)}` : '× Booking cancelled'}</div>}{booking.status !== 'confirmed' && booking.status !== 'closed' && <button type="button" onClick={confirmBooking} disabled={isConfirming} className="mt-6 w-full rounded-full bg-[#dfff00] px-5 py-4 text-sm font-black text-[#181818] disabled:opacity-60">{isConfirming ? 'Confirming locker…' : 'Confirm booking and start locker'}</button>}{booking.status === 'confirmed' && <button type="button" onClick={unlockLocker} disabled={isConfirming} className="lockit-unlock-button mt-6 w-full rounded-full bg-[#dfff00] px-5 py-4 text-sm font-black text-[#181818] disabled:opacity-60">{isConfirming ? 'Unlocking locker…' : 'Unlock locker and settle bill'}</button>}{booking.status !== 'closed' && <button type="button" onClick={cancelBooking} disabled={isConfirming} className="lockit-cancel-button mt-3 w-full rounded-full border-2 border-[#b54b4b]/30 px-5 py-3 text-sm font-black text-[#8b3030] transition-colors hover:border-[#b54b4b] hover:bg-[#fff0f0] disabled:opacity-60">{isConfirming ? 'Updating booking…' : 'Cancel booking'}</button>}<div className="mt-5 flex items-center gap-2 text-sm font-bold text-[#dfff00]"><Clock3 className="size-4" /> {booking.status === 'confirmed' ? 'Booking confirmed' : 'Waiting for approval'}</div>{booking.status === 'confirmed' ? <><p className="mt-5 text-sm text-white/60">Time remaining</p><p className="mt-1 text-5xl font-black tabular-nums tracking-[-0.06em]">{timing.overtime ? `+${format(timing.overtime)}` : format(timing.remaining)}</p>{timing.overtime ? <p className="mt-3 rounded-xl bg-[#ffb4a8] px-4 py-3 text-sm font-bold text-[#181818]">Overtime fee: €{(overtimeCents / 100).toFixed(2)}</p> : <p className="mt-3 text-sm text-white/60">Timer started when this booking was approved.</p>}</> : <p className="mt-5 text-white/60">This link is ready. The timer will start automatically once the booking is approved in the other browser.</p>}</div><div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded-2xl bg-[#f4f4ed] p-4"><p className="text-xs text-[#77776d]">Locker</p><p className="mt-1 font-black">{booking.lockerSize}</p></div><div className="rounded-2xl bg-[#f4f4ed] p-4"><p className="text-xs text-[#77776d]">Access code</p><p className="mt-1 font-black tracking-[0.2em]">{booking.accessCode}</p></div></div><div className="mt-6 flex items-center gap-2 text-sm text-[#73736a]"><Check className="size-4 text-[#6f8500]" /> Keep this page open to monitor your booking.</div></>}</div></main>
+  const timing = booking ? bookingTiming(booking, now) : null
+  const overtime = booking?.status === 'closed' ? (booking.overtimeFeeCents ?? 0) / 100 : Math.ceil((timing?.overtime ?? 0) / 3600) * 2
+  const activate = Boolean(booking && !request?.unlock && booking.status === 'pending')
+  const canUnlock = Boolean(booking && request?.unlock && booking.status === 'confirmed')
+  const isClosed = booking?.status === 'closed'
+  const settled = isClosed && booking?.confirmedAt
+  return <main className="access-shell">
+    <header className="access-header wrap"><Brand /><AudioToggle /></header>
+    <div className="access-main">
+      <Link href="/#manage-bookings" className="back-link"><ArrowLeft size={16} /> Back to bookings</Link>
+      <section className="access-frame">
+        <p className="eyebrow telemetry"><span className="status-dot" />{request?.unlock ? 'UNLOCK VERIFICATION' : 'LIVE LOCKER ACCESS'}</p>
+        <h1>{booking?.location ?? 'Open your pass.'}</h1>
+        {booking ? <>
+          {isClosed ? <SuccessPass state={settled ? 'settled' : 'cancelled'} booking={booking} /> : booking.status === 'confirmed' && !request?.unlock ? <SuccessPass state="approved" booking={booking} /> : <p className="muted">{request?.unlock ? 'Review the bill below before closing your booking.' : 'Confirm your reservation when you reach the locker.'}</p>}
+          <div className="access-details"><div className="access-details-head"><Fingerprint size={22} /><span className="telemetry">MOVEIT PASS / {booking.id}</span>{!isClosed && <Countdown booking={booking} />}</div>
+            <dl><div><dt>Locker</dt><dd>{booking.lockerSize}</dd></div><div><dt>Reserved time</dt><dd>{booking.hours}h</dd></div>{!isClosed && <div><dt>Access code</dt><dd className="font-mono">{booking.accessCode}</dd></div>}<div><dt>Booked amount</dt><dd>{asEuro(bookedTotal(booking))}</dd></div>{(canUnlock || settled) && <><div><dt>Overtime fee</dt><dd>{asEuro(overtime)}</dd></div><div className="access-total"><dt>{settled ? 'Final amount due' : 'Estimated amount due'}</dt><dd>{asEuro(settled ? finalTotal(booking) : bookedTotal(booking) + overtime)}</dd></div></>}</dl>
+          </div>
+          {busy && <ScanPulse label={canUnlock ? 'Finalizing your booking' : confirmCancel ? 'Cancelling reservation' : 'Verifying token'} />}
+          {actionError && <p className="form-error" role="alert">{actionError}</p>}
+          {canUnlock && <button type="button" className="action action-primary" disabled={busy} onClick={() => void act('unlock')}><LockKeyholeOpen size={18} /> Unlock locker and settle bill</button>}
+          {request?.unlock && booking.status === 'pending' && <p className="muted">Confirm your reservation using the original access link before unlocking.</p>}
+          {activate && !confirmCancel && <><button type="button" className="action action-primary" disabled={busy} onClick={() => void act('approve')}>Approve and confirm <ShieldCheck size={18} /></button><button type="button" className="action action-secondary" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel booking</button></>}
+          {activate && confirmCancel && <div className="cancel-box"><strong>Cancel this reservation?</strong><p className="muted">The pass will no longer work. You can book another locker anytime.</p><div className="pass-actions"><button type="button" className="action action-secondary" disabled={busy} onClick={() => setConfirmCancel(false)}>Keep reservation</button><button type="button" className="action action-danger" disabled={busy} onClick={() => void act('close')}>Confirm cancellation</button></div></div>}
+          {(isClosed || (booking.status === 'confirmed' && !request?.unlock)) && <Link className="action action-primary" href="/">Return home <ArrowRight size={18} /></Link>}
+        </> : error ? <p className="form-error" role="alert">{error.message}</p> : request && !request.id ? <form className="access-lookup" onSubmit={(event) => { event.preventDefault(); const id = entry.trim(); if (id) window.location.assign(`/access?id=${encodeURIComponent(id)}`) }}><p className="muted">Scan your MoveIt pass or enter the booking ID shown beneath the QR code.</p><label>Booking ID<input name="booking-id" value={entry} onChange={(event) => setEntry(event.target.value)} required /></label><button className="action action-primary" type="submit">Open booking <ArrowRight size={18} /></button></form> : <ScanPulse label="Loading your locker access" />}
+      </section>
+      <p className="access-note telemetry"><Clock3 size={15} /> MoveIt / Nantes locker network</p>
+    </div>
+  </main>
 }

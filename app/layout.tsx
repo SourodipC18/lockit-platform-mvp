@@ -1,37 +1,19 @@
 import { Analytics } from '@vercel/analytics/next'
+import { JetBrains_Mono, Space_Grotesk } from 'next/font/google'
 import type { Metadata, Viewport } from 'next'
+import { SpatialProvider } from '@/components/spatial-ui'
 import './globals.css'
 
+const space = Space_Grotesk({ subsets: ['latin'], variable: '--type-space' })
+const jetbrains = JetBrains_Mono({ subsets: ['latin'], variable: '--type-jetbrains' })
+
 export const metadata: Metadata = {
-  title: 'LOCKIT — Move freely. Leave your stuff with us.',
-  description: 'Secure urban storage wherever you move. Find and book a LOCKIT locker by the hour.',
-  generator: 'v0.app',
-  icons: {
-    icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
-    ],
-    apple: '/apple-icon.png',
-  },
+  title: { default: 'MoveIt — Smart lockers in Nantes', template: '%s | MoveIt' },
+  description: 'Drop your bag and pick up the city. Find a MoveIt smart locker in Nantes and book by the hour.',
+  icons: { icon: '/icon.svg' },
 }
 
-export const viewport: Viewport = {
-  colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
-  ],
-}
+export const viewport: Viewport = { colorScheme: 'dark', themeColor: '#030305' }
 
 export default function RootLayout({
   children,
@@ -39,9 +21,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
-      <body className="antialiased">
-        {children}
+    <html lang="en" className={`${space.variable} ${jetbrains.variable} bg-background`}>
+      <body className="font-sans antialiased">
+        <SpatialProvider>{children}</SpatialProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

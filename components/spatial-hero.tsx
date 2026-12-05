@@ -2,10 +2,13 @@
 
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
-import { ArrowDown, ArrowRight, MapPin, ScanLine, ShieldCheck } from 'lucide-react'
+import { ArrowDown, ArrowRight, DoorOpen, MapPin, ScanLine, ShieldCheck } from 'lucide-react'
 import { motion, useScroll, useTransform } from 'framer-motion'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AudioToggle, Brand, Decode } from './spatial-ui'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import useSWR, { useSWRConfig } from 'swr'
+import { bookingKey, readBooking, type Booking } from '@/lib/booking-display'
+import { LockerConsole } from './locker-console'
+import { AudioToggle, Brand, Decode, useSoundFX } from './spatial-ui'
 
 const LockerScene = dynamic(() => import('./locker-scene'), { ssr: false })
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
@@ -19,8 +22,35 @@ function subscribeToReducedMotion(onChange: () => void) {
 const getReducedMotion = () => window.matchMedia(reducedMotionQuery).matches
 const getServerReducedMotion = () => true
 
-export function SpatialHero() {
+export function SpatialHero({ origin, onBookingChange }: { origin: string; onBookingChange: () => void }) {
   const stage = useRef<HTMLElement>(null)
+  const launcher = useRef<HTMLButtonElement>(null)
+  const consoleId = useId()
+  const [consoleOpen, setConsoleOpen] = useState(false)
+  const [bookingId, setBookingId] = useState<string>()
+  const { play } = useSoundFX()
+  const { mutate: mutateBooking } = useSWRConfig()
+  const { data: booking } = useSWR(bookingId ? bookingKey(bookingId) : null, readBooking<Booking>, {
+    refreshInterval: (current) => current?.status === 'closed' ? 0 : 1500,
+  })
+  const status = booking?.status
+  const confirmed = status === 'confirmed'
+
+  useEffect(() => {
+    if (!status) return
+    if (status === 'confirmed') play('unlock')
+    onBookingChange()
+  }, [status, onBookingChange, play])
+
+  const acceptBooking = (next: Booking) => {
+    void mutateBooking(bookingKey(next.id), next, { revalidate: false })
+    setBookingId(next.id)
+  }
+  const openConsole = () => { play('select'); setConsoleOpen(true) }
+  const closeConsole = () => {
+    setConsoleOpen(false)
+    window.requestAnimationFrame(() => launcher.current?.focus())
+  }
   const reduced = useSyncExternalStore(subscribeToReducedMotion, getReducedMotion, getServerReducedMotion)
   const [mode, setMode] = useState<'static' | 'compact' | 'full'>('static')
   const [inView, setInView] = useState(false)
@@ -71,14 +101,16 @@ export function SpatialHero() {
             <p>Smart lockers for wherever the day takes you. Book in seconds, unlock with your phone, and move through Nantes hands-free.</p>
             <div className="hero-actions"><a href="#locations" className="action action-primary">Find a locker <ArrowRight size={18} /></a><a href="#how-it-works" className="action action-secondary">See how it works <ArrowDown size={16} /></a></div>
           </motion.div>
-          <div className="hero-visual" aria-label="MoveIt smart locker cabinet">
+          <div className="hero-visual" data-console-open={consoleOpen} data-confirmed={confirmed}>
             <div className="hero-visual-top telemetry"><span><i /> FIELD UNIT / 01</span><span>MI–04</span></div>
             <div className="locker-gridlines" aria-hidden="true" />
-            <div className="scene-poster"><Image src="/moveit-locker-bank.png" alt="Graphite smart lockers with cyan status lights" fill sizes="(min-width: 900px) 48vw, (min-width: 700px) 45vw, 95vw" priority /></div>
-            {showScene && <div className="scene-canvas" data-ready={ready} aria-hidden="true"><LockerScene progress={scrollYProgress} compact={mode !== 'full'} ready={onReady} onError={onSceneError} /></div>}
+            <div className="scene-poster"><Image src="/moveit-locker-bank.png" alt="" fill sizes="(min-width: 900px) 48vw, (min-width: 700px) 45vw, 95vw" priority /></div>
+            {showScene && <div className="scene-canvas" data-ready={ready} aria-hidden="true"><LockerScene progress={scrollYProgress} compact={mode !== 'full'} ready={onReady} onError={onSceneError} active={consoleOpen} confirmed={confirmed} onSelect={openConsole} /></div>}
             {showScene && !ready && <div className="scene-loading telemetry" aria-hidden="true">Calibrating display<span /></div>}
             <span className="visual-cross cross-left" aria-hidden="true">+</span><span className="visual-cross cross-right" aria-hidden="true">+</span>
-            <div className="hero-visual-bottom telemetry"><span><span className="status-dot" /> SYSTEM ONLINE</span><span>SMART LOCKER NETWORK</span></div>
+            <button ref={launcher} type="button" hidden={consoleOpen} className="action locker-launch" data-confirmed={confirmed} aria-controls={consoleOpen ? consoleId : undefined} aria-expanded={consoleOpen} onClick={openConsole}><DoorOpen size={17} />{booking ? status === 'pending' ? 'View QR pass' : 'View locker booking' : 'Open locker to book'}</button>
+            {consoleOpen && <LockerConsole id={consoleId} booking={booking} origin={origin} onBookingChange={acceptBooking} onClose={closeConsole} />}
+            <div className="hero-visual-bottom telemetry" data-confirmed={confirmed}><span><span className="status-dot" />{confirmed ? 'BOOKING CONFIRMED' : status === 'pending' ? 'AWAITING CONFIRMATION' : 'SYSTEM ONLINE'}</span><span>SMART LOCKER NETWORK</span></div>
           </div>
         </div>
         <div className="hero-rail wrap"><div><MapPin size={16} /><span><b>10 locations</b><small>Across Nantes, FR</small></span></div><div><ScanLine size={17} /><span><b>QR access</b><small>No app download</small></span></div><div><ShieldCheck size={17} /><span><b>Book by the hour</b><small>Only reserve what you need</small></span></div><a className="telemetry" href="#how-it-works" aria-label="Scroll to how it works">Explore <ArrowDown size={15} /></a></div>

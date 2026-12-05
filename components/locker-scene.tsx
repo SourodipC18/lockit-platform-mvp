@@ -1,13 +1,13 @@
 'use client'
 
 import { Canvas, useFrame } from '@react-three/fiber'
-import { RoundedBox } from '@react-three/drei'
+import { RoundedBox, useCursor } from '@react-three/drei'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
-import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react'
+import { Component, Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { MotionValue } from 'framer-motion'
 import { Group, MathUtils, MeshStandardMaterial } from 'three'
 
-type CabinetProps = { progress: MotionValue<number>; compact: boolean; ready: () => void }
+type CabinetProps = { progress: MotionValue<number>; compact: boolean; ready: () => void; active: boolean; confirmed: boolean; onSelect: () => void }
 
 class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false }
@@ -16,7 +16,10 @@ class SceneBoundary extends Component<{ children: ReactNode; onError: () => void
   render() { return this.state.failed ? null : this.props.children }
 }
 
-function Cabinet({ progress, compact, ready }: CabinetProps) {
+function Cabinet({ progress, compact, ready, active, confirmed, onSelect }: CabinetProps) {
+  const [hovered, setHovered] = useState(false)
+  useCursor(hovered && !active)
+  const signal = confirmed ? '#00ff94' : '#00f0ff'
   const door = useRef<Group>(null)
   const led = useRef<MeshStandardMaterial>(null)
   const dust = useRef<Group>(null)
@@ -25,13 +28,13 @@ function Cabinet({ progress, compact, ready }: CabinetProps) {
   useFrame(({ camera, clock }, dt) => {
     if (frames.current < 4 && ++frames.current === 4) ready()
     const p = progress.get()
-    const approach = MathUtils.smoothstep(p, .33, .94)
-    const open = MathUtils.smoothstep(p, .52, .88)
+    const approach = active ? 1 : MathUtils.smoothstep(p, .33, .94)
+    const open = active ? 1 : MathUtils.smoothstep(p, .52, .88)
     const damping = 1 - Math.exp(-dt * 5)
-    camera.position.lerp({ x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: 8.3 - approach * 3.85 }, damping)
-    camera.lookAt(-.16 - approach * 1.3, 2.15 + approach * .64, 0)
+    camera.position.lerp(active ? { x: -.8, y: 3.04, z: 3.9 } : { x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: (compact ? 9.1 : 8.3) - approach * 3.85 }, damping)
+    camera.lookAt(MathUtils.lerp(-.16 - approach * 1.3, -1.35, active ? 1 : 0), 2.15 + approach * .64, 0)
     if (door.current) door.current.rotation.y = MathUtils.damp(door.current.rotation.y, -open * 1.87, 7, dt)
-    if (led.current) led.current.emissiveIntensity = 2 + open * (2 + Math.sin(clock.elapsedTime * 6) * .8)
+    if (led.current) led.current.emissiveIntensity = confirmed ? 5 : 2 + (hovered ? 2 : 0) + open * (2 + Math.sin(clock.elapsedTime * 6) * .8)
     if (dust.current) dust.current.rotation.y = clock.elapsedTime * .032
   })
   return <>
@@ -45,13 +48,16 @@ function Cabinet({ progress, compact, ready }: CabinetProps) {
       const x = (index % 3 - 1) * 1.35
       const y = 4.01 - Math.floor(index / 3) * 1.1
       const target = index === 3
-      return <group key={index} position={[x, y, 0]}>
+      return <group key={index} position={[x, y, 0]}
+        onClick={target && !active ? (event) => { event.stopPropagation(); setHovered(false); onSelect() } : undefined}
+        onPointerOver={target && !active ? () => setHovered(true) : undefined}
+        onPointerOut={target && !active ? () => setHovered(false) : undefined}>
         <mesh position={[0, 0, .032]}><boxGeometry args={[1.29, 1.04, .082]} /><meshStandardMaterial color={target ? '#152d33' : '#090e17'} /></mesh>
-        {target && <><pointLight position={[0, 0, .35]} color="#00f0ff" intensity={5} distance={1.4} /><mesh position={[0, .46, .078]}><boxGeometry args={[1.07, .025, .02]} /><meshStandardMaterial color="#00f0ff" emissive="#00f0ff" emissiveIntensity={2} toneMapped={false} /></mesh></>}
+        {target && <><pointLight position={[0, 0, .35]} color={signal} intensity={confirmed ? 9 : 5} distance={1.4} /><mesh position={[0, .46, .078]}><boxGeometry args={[1.07, .025, .02]} /><meshStandardMaterial color={signal} emissive={signal} emissiveIntensity={confirmed ? 4 : 2} toneMapped={false} /></mesh></>}
         <group ref={target ? door : undefined} position={[-.635, 0, .095]}>
           <RoundedBox args={[1.26, 1.01, .12]} radius={.032} smoothness={1} position={[.635, 0, .025]}><meshStandardMaterial color={index % 3 === 0 ? '#354458' : '#293343'} metalness={.57} roughness={.42} /></RoundedBox>
           <mesh position={[1.1, 0, .091]}><boxGeometry args={[.083, .36, .024]} /><meshStandardMaterial color="#101620" metalness={.5} /></mesh>
-          <mesh position={[1.1, .064, .107]}><boxGeometry args={[.019, .18, .012]} /><meshStandardMaterial ref={target ? led : undefined} color={index % 4 === 1 ? '#00ff94' : '#00f0ff'} emissive={index % 4 === 1 ? '#00ff94' : '#00f0ff'} emissiveIntensity={2.2} toneMapped={false} /></mesh>
+          <mesh position={[1.1, .064, .107]}><boxGeometry args={[.019, .18, .012]} /><meshStandardMaterial ref={target ? led : undefined} color={target ? signal : '#00f0ff'} emissive={target ? signal : '#00f0ff'} emissiveIntensity={2.2} toneMapped={false} /></mesh>
           {Array.from({ length: 3 }, (_, notch) => <mesh key={notch} position={[.19 + notch * .061, .346, .088]}><boxGeometry args={[.04, .018, .008]} /><meshStandardMaterial color="#8d9aab" metalness={.28} /></mesh>)}
         </group>
       </group>
@@ -61,6 +67,6 @@ function Cabinet({ progress, compact, ready }: CabinetProps) {
   </>
 }
 
-export default function LockerScene({ progress, compact, ready, onError }: CabinetProps & { onError: () => void }) {
-  return <SceneBoundary onError={onError}><Suspense fallback={null}><Canvas dpr={[1, compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet progress={progress} compact={compact} ready={ready} /></Canvas></Suspense></SceneBoundary>
+export default function LockerScene({ onError, ...cabinet }: CabinetProps & { onError: () => void }) {
+  return <SceneBoundary onError={onError}><Suspense fallback={null}><Canvas dpr={[1, cabinet.compact ? 1.15 : 1.5]} gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }} camera={{ position: [5.7, 3.65, 8.3], fov: 37 }} fallback={null}><Cabinet {...cabinet} /></Canvas></Suspense></SceneBoundary>
 }

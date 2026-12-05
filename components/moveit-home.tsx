@@ -45,7 +45,7 @@ export function MoveItHome() {
   const openPass = (booking: Booking, unlock: boolean) => { play('select'); setPass({ booking, unlock }) }
   return <main id="main-content">
     <SpatialEffects />
-    <SpatialHero />
+    <SpatialHero origin={origin} onBookingChange={mutate} />
     <LockerNetwork onSelect={(location) => { play('select'); setSelected(location) }} />
     <section id="manage-bookings" className="wrap content-section">
       <div className="section-heading"><div><p className="eyebrow telemetry"><span className="status-dot" />03 / BOOKING CONTROL</p><h2>Your <em>bookings.</em></h2></div><div className="booking-heading-copy"><p>Open your access pass, check your time, or scan to settle an active locker.</p><a href="/access">Find by booking ID <ArrowUpRight size={15} /></a></div></div>

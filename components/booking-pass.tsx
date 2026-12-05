@@ -38,7 +38,7 @@ export function Countdown({ booking }: { booking: Booking }) {
   return <span className="countdown telemetry" aria-label={`${displayTime(overtime || remaining)} ${overtime ? 'overdue' : 'remaining'}`}><span className="countdown-ring" style={{ background: `conic-gradient(var(--primary) ${Math.min(100, (remaining / Math.max(1, duration)) * 100)}%, var(--border) 0)` }} /><span>{displayTime(overtime || remaining)} {overtime ? 'overdue' : 'left'}</span></span>
 }
 
-export function HolographicPass({ booking, unlock = false, origin }: { booking: Booking; unlock?: boolean; origin: string }) {
+export function HolographicPass({ booking, unlock = false, origin, compact = false }: { booking: Booking; unlock?: boolean; origin: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false)
   const url = origin ? new URL(accessPath(booking.id, unlock), origin).href : ''
   const copy = async () => {
@@ -46,9 +46,9 @@ export function HolographicPass({ booking, unlock = false, origin }: { booking: 
     try { await navigator.clipboard.writeText(url); setCopied(true) } catch { setCopied(false) }
   }
   return <>
-    <div className="holo-pass" onPointerMove={tiltCard} onPointerLeave={resetTilt}>
-      <div className="holo-meta telemetry"><span><ScanLine size={15} /> MOVEIT ACCESS PASS</span><span>{booking.id}</span></div>
-      <div className="qr-frame">{url && <QRCodeSVG title={unlock ? 'Scan to unlock your MoveIt locker' : 'Scan to open your MoveIt booking'} value={url} size={216} marginSize={4} level="M" bgColor="#fff" fgColor="#030305" />}<span className="qr-scanline" aria-hidden="true" /></div>
+    <div className="holo-pass" onPointerMove={compact ? undefined : tiltCard} onPointerLeave={compact ? undefined : resetTilt}>
+      <div className="holo-meta telemetry"><span><ScanLine size={15} /> MOVEIT ACCESS PASS</span><span className={compact ? 'sr-only' : undefined}>{booking.id}</span></div>
+      <div className="qr-frame">{url && <QRCodeSVG title={unlock ? 'Scan to unlock your MoveIt locker' : 'Scan to open your MoveIt booking'} value={url} size={compact ? 160 : 216} marginSize={4} level="M" bgColor="#fff" fgColor="#030305" />}{!compact && <span className="qr-scanline" aria-hidden="true" />}</div>
       <div className="holo-meta telemetry"><span>{booking.accessCode ? `CODE / ${booking.accessCode}` : 'MOVEIT DIGITAL KEY'}</span>{unlock ? <Countdown booking={booking} /> : <span>AWAITING SCAN</span>}</div>
     </div>
     <div className="pass-actions"><a className="action action-secondary" href={url || undefined} target="_blank" rel="noreferrer">Open access link <ArrowRight size={16} /></a><button className="action action-secondary" type="button" onClick={copy} disabled={!url}><Copy size={15} /> {copied ? 'Link copied' : 'Copy link'}</button></div>

@@ -25,14 +25,16 @@ function Cabinet({ progress, compact, ready, active, confirmed, onSelect }: Cabi
   const dust = useRef<Group>(null)
   const dustPositions = useMemo(() => Float32Array.from({ length: (compact ? 22 : 70) * 3 }, (_, i) => (Math.sin((i + 1) * 197.327) * 0.5 + 0.5) * (i % 3 === 1 ? 7 : 11) - (i % 3 === 1 ? 1 : 5)), [compact])
   const frames = useRef(0)
-  useFrame(({ camera, clock }, dt) => {
+  useFrame(({ camera, clock, size }, dt) => {
     if (frames.current < 4 && ++frames.current === 4) ready()
     const p = progress.get()
-    const approach = active ? 1 : MathUtils.smoothstep(p, .33, .94)
+    const approach = MathUtils.smoothstep(p, .33, .94)
     const open = active ? 1 : MathUtils.smoothstep(p, .52, .88)
     const damping = 1 - Math.exp(-dt * 5)
-    camera.position.lerp(active ? { x: -.8, y: 3.04, z: 3.9 } : { x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: (compact ? 9.1 : 8.3) - approach * 3.85 }, damping)
-    camera.lookAt(MathUtils.lerp(-.16 - approach * 1.3, -1.35, active ? 1 : 0), 2.15 + approach * .64, 0)
+    const bookingDistance = 10.4 * Math.max(1, size.height / Math.max(1, size.width))
+    camera.position.lerp(active ? { x: 2.1, y: 3.3, z: bookingDistance } : { x: 5.7 - p * 6.3, y: 3.65 - approach * .85, z: (compact ? 9.1 : 8.3) - approach * 3.85 }, damping)
+    if (active) camera.lookAt(-.35, 2.28, .2)
+    else camera.lookAt(-.16 - approach * 1.3, 2.15 + approach * .64, 0)
     if (door.current) door.current.rotation.y = MathUtils.damp(door.current.rotation.y, -open * 1.87, 7, dt)
     if (led.current) led.current.emissiveIntensity = confirmed ? 5 : 2 + (hovered ? 2 : 0) + open * (2 + Math.sin(clock.elapsedTime * 6) * .8)
     if (dust.current) dust.current.rotation.y = clock.elapsedTime * .032

@@ -25,7 +25,6 @@ export function LockerConsole({ id, booking, origin, onClose, onBookingChange }:
   const [size, setSize] = useState('Medium')
   const [hours, setHours] = useState(3)
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { play } = useSoundFX()
@@ -52,10 +51,10 @@ export function LockerConsole({ id, booking, origin, onClose, onBookingChange }:
 
   const reserve = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    void submit({ action: 'create', location, lockerSize: size, hours, name: name.trim(), email: email.trim() })
+    void submit({ action: 'create', location, lockerSize: size, hours, name: name.trim() })
   }
 
-  return <section id={id} className="locker-console" aria-labelledby={titleId} onKeyDown={(event) => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose() } }}>
+  return <section id={id} className="locker-console" data-confirmed={stage === 'confirmed'} aria-labelledby={titleId} onKeyDown={(event) => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose() } }}>
     <header className="locker-console-header">
       <div><p className="telemetry locker-console-step">{stage === 'setup' ? '01 / LOCKER SETUP' : stage === 'details' ? '02 / RESERVATION' : stage === 'pending' ? '03 / ACCESS PASS' : '04 / BOOKING STATUS'}</p><h2 ref={titleRef} id={titleId} tabIndex={-1}>{title}</h2></div>
       <button className="icon-action" type="button" onClick={onClose} disabled={busy} aria-label="Close locker console"><X size={18} /></button>
@@ -69,7 +68,6 @@ export function LockerConsole({ id, booking, origin, onClose, onBookingChange }:
     {stage === 'details' && <form className="locker-console-form" onSubmit={reserve}>
       <p className="muted">{location} · {size} · {hours} {hours === 1 ? 'hour' : 'hours'}</p>
       <label className="locker-console-field">Your name<input name="name" autoComplete="name" maxLength={100} value={name} onChange={(event) => setName(event.target.value)} required pattern={'.*\\S.*'} readOnly={busy} /></label>
-      <label className="locker-console-field">Email address<input name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required readOnly={busy} /></label>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="locker-console-footer"><button className="action action-secondary" type="button" disabled={busy} onClick={() => { setError(''); setDetails(false) }}><ArrowLeft size={16} /> Back</button><button className="action action-primary" type="submit" disabled={busy}>{busy ? 'Reserving…' : `Reserve · ${estimatedTotal}`} <ArrowRight size={16} /></button></div>
     </form>}
